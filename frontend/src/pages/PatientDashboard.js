@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../services/api';
 import { 
@@ -43,14 +43,17 @@ const PatientDashboard = () => {
     setLangState(newLang);
   };
 
+  const hasLoadedRef = useRef(false);
+
   const loadDashboard = useCallback(async () => {
     try {
-      if (!data) setLoading(true);
+      if (!hasLoadedRef.current) setLoading(true);
       else setRefreshing(true);
       setError('');
 
       const res = await api.patientPortal.getDashboard();
       setData(res);
+      hasLoadedRef.current = true;
       setIsOffline(false);
       setCachedAt(new Date().toISOString());
 
@@ -65,6 +68,7 @@ const PatientDashboard = () => {
         const cached = getCachedPatientData(userId, 'dashboard');
         if (cached && cached.data) {
           setData(cached.data);
+          hasLoadedRef.current = true;
           setCachedAt(cached.cachedAt);
           setIsOffline(true);
           return;
@@ -75,7 +79,7 @@ const PatientDashboard = () => {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [userId, data]);
+  }, [userId]);
 
   const checkPushStatus = useCallback(async () => {
     if (!checkPushSupport()) {

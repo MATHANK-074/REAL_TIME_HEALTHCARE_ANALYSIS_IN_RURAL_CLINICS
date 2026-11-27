@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { api } from '../services/api';
 import { Calendar, Stethoscope } from 'lucide-react';
 import PatientPortalHeader from '../components/PatientPortalHeader';
@@ -25,14 +25,17 @@ const PatientFollowups = () => {
     setLangState(newLang);
   };
 
+  const hasLoadedRef = useRef(false);
+
   const loadFollowups = useCallback(async () => {
     try {
-      if (followups.length === 0) setLoading(true);
+      if (!hasLoadedRef.current) setLoading(true);
       else setRefreshing(true);
       setError('');
 
       const res = await api.getFollowups(); 
       setFollowups(Array.isArray(res) ? res : []);
+      hasLoadedRef.current = true;
       setIsOffline(false);
       setCachedAt(new Date().toISOString());
 
@@ -45,6 +48,7 @@ const PatientFollowups = () => {
         const cached = getCachedPatientData(userId, 'followups');
         if (cached && cached.data) {
           setFollowups(Array.isArray(cached.data) ? cached.data : []);
+          hasLoadedRef.current = true;
           setCachedAt(cached.cachedAt);
           setIsOffline(true);
           return;
@@ -55,7 +59,7 @@ const PatientFollowups = () => {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [userId, followups.length]);
+  }, [userId]);
 
   useEffect(() => {
     loadFollowups();

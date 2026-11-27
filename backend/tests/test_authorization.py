@@ -70,3 +70,37 @@ def test_cross_jurisdiction_isolation(test_client, real_db, auth_headers_factory
     finally:
         real_db.patients.delete_one({"_id": patient_res.inserted_id})
         real_db.users.delete_one({"_id": doc_res.inserted_id})
+
+
+def test_admin_update_user_location_supports_string_and_object_ids(test_client, real_db, auth_headers_factory):
+    """Verify Admin can update location for both string-ID and ObjectId users without altering email."""
+    suffix = uuid.uuid4().hex[:6]
+    admin_email = f"adm_loc_{suffix}@ruralcare.test"
+    doc_email = f"doc_str_{suffix}@ruralcare.test"
+    str_id = f"legacy_doc_{suffix}"
+    new_sub_id = str(ObjectId())
+
+    admin_res = real_db.users.insert_one({
+        "name": "Admin Loc", "email": admin_email, "password_hash": hash_password("pass"),
+        "role": "ADMIN", "is_active": True
+    })
+    real_db.users.insert_one({
+        "_id": str_id, "name": "Legacy Doctor", "email": doc_email, "password_hash": hash_password("pass"),
+        "role": "DOCTOR", "subdistrict_id": None, "is_active": True
+    })
+
+    try:
+        admin_headers = auth_headers_factory(admin_email, "ADMIN")
+        resp = test_client.put(
+            f"/api/users/{str_id}",
+            json={"subdistrict_id": new_sub_id, "village_id": None},
+            headers=admin_headers
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body.get("id") == str_id
+        assert body.get("email") == doc_email
+        assert body.get("subdistrict_id") == new_sub_id
+    finally:
+        real_db.users.delete_one({"_id": admin_res.inserted_id})
+        real_db.users.delete_one({"_id": str_id})

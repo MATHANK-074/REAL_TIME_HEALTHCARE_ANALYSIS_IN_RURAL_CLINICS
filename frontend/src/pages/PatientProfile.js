@@ -247,6 +247,18 @@ const PatientProfile = () => {
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', fontSize: '0.92rem' }}>
+                {profile.district_name && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px dashed #f1f5f9', paddingBottom: '8px' }}>
+                    <span style={{ color: '#64748b' }}>{lang === 'ta' ? 'மாவட்டம்' : 'District'}</span>
+                    <span style={{ fontWeight: 600, color: '#1e293b' }}>{profile.district_name}</span>
+                  </div>
+                )}
+                {profile.subdistrict_name && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px dashed #f1f5f9', paddingBottom: '8px' }}>
+                    <span style={{ color: '#64748b' }}>{t.subdistrict}</span>
+                    <span style={{ fontWeight: 600, color: '#1e293b' }}>{profile.subdistrict_name}</span>
+                  </div>
+                )}
                 <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px dashed #f1f5f9', paddingBottom: '8px' }}>
                   <span style={{ color: '#64748b' }}>{t.village}</span>
                   <span style={{ fontWeight: 600, color: '#1e293b' }}>{profile.village_name || t.notProvided}</span>

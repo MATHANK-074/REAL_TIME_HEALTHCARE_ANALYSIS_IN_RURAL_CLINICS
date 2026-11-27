@@ -95,7 +95,7 @@ export const api = {
   register: async (name, email, password, role, phone, qualification, districtId, subdistrictId, villageId, areaId, clinicId) => {
     const res = await fetch(`${BASE_URL}/auth/register`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getHeaders(),
       body: JSON.stringify({ name, email, password, role, phone, qualification, district_id: districtId, subdistrict_id: subdistrictId, village_id: villageId, area_id: areaId, clinic_id: clinicId }),
     });
     return handleResponse(res, 'Failed to register');

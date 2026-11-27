@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { api } from '../services/api';
 import { 
   Activity, 
@@ -31,14 +31,17 @@ const PatientHealth = () => {
     setLangState(newLang);
   };
 
+  const hasLoadedRef = useRef(false);
+
   const loadHealth = useCallback(async () => {
     try {
-      if (!data) setLoading(true);
+      if (!hasLoadedRef.current) setLoading(true);
       else setRefreshing(true);
       setError('');
 
       const res = await api.patientPortal.getHealth();
       setData(res);
+      hasLoadedRef.current = true;
       setIsOffline(false);
       setCachedAt(new Date().toISOString());
 
@@ -51,6 +54,7 @@ const PatientHealth = () => {
         const cached = getCachedPatientData(userId, 'health');
         if (cached && cached.data) {
           setData(cached.data);
+          hasLoadedRef.current = true;
           setCachedAt(cached.cachedAt);
           setIsOffline(true);
           return;
@@ -61,7 +65,7 @@ const PatientHealth = () => {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [userId, data]);
+  }, [userId]);
 
   useEffect(() => {
     loadHealth();

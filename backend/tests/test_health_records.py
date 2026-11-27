@@ -63,6 +63,20 @@ def test_nurse_vitals_logging_and_persistence(test_client, real_db, auth_headers
         records = fetch_resp.json()
         assert any(r.get("id") == created_record_id for r in records)
 
+        # Verify invalid clinical values are rejected with 422
+        for bad_field in [
+            {"weight": 250.0},
+            {"heart_rate": 200},
+            {"systolic_bp": 3432},
+            {"systolic_bp": 80, "diastolic_bp": 95},
+            {"temperature": 210.0},
+        ]:
+            bad_payload = dict(record_payload)
+            bad_payload.pop("blood_pressure", None)
+            bad_payload.update(bad_field)
+            bad_resp = test_client.post("/api/health-records", json=bad_payload, headers=nurse_headers)
+            assert bad_resp.status_code == 422, f"Expected 422 for {bad_field}, got {bad_resp.status_code}"
+
     finally:
         real_db.patients.delete_one({"_id": patient_res.inserted_id})
         real_db.users.delete_one({"_id": nurse_res.inserted_id})

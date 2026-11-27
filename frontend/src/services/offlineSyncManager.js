@@ -384,10 +384,10 @@ export const syncQueue = async () => {
 
       try {
         await storage.updateQueuedAction(action.id, { status: 'SYNCING' });
-        if (action.actionType === 'START_FIELD_VISIT') {
+        if (action.actionType === 'START_FIELD_VISIT' || !action.payload.visitId) {
           await api.startFieldVisit(action.payload);
         } else {
-          await api.updateFieldVisit(action.payload.visitId || action.id, action.payload);
+          await api.updateFieldVisit(action.payload.visitId, action.payload);
         }
         await storage.removeQueuedAction(action.id);
       } catch (err) {

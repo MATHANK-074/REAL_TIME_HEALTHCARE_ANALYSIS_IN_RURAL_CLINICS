@@ -74,9 +74,14 @@ const AdminUsers = () => {
   }, []);
 
   const handleEditClick = (user) => {
+    setError('');
+    setSuccess('');
+    // Infer district_id from subdistrict if legacy user doesn't have district_id stored
+    const matchedSub = subdistricts.find(s => String(s.id) === String(user.subdistrict_id));
+    const inferredDist = user.district_id || matchedSub?.district_id || '';
     setEditingUserId(user.id);
     setEditForm({
-      district_id: user.district_id || '',
+      district_id: inferredDist,
       subdistrict_id: user.subdistrict_id || '',
       village_id: user.village_id || '',
       area_id: user.area_id || '',
@@ -149,11 +154,29 @@ const AdminUsers = () => {
     return matchesSearch && matchesRole && matchesTaluk;
   });
 
-  const getDistrictName = (id) => districts.find(d => d.id === id || String(d.id) === String(id))?.name || 'Erode';
+  const getDistrictName = (id, subdistrictId = null) => {
+    if (id) {
+      const found = districts.find(d => d.id === id || String(d.id) === String(id));
+      if (found) return found.name;
+    }
+    if (subdistrictId) {
+      const sub = subdistricts.find(s => s.id === subdistrictId || String(s.id) === String(subdistrictId));
+      if (sub?.district_id) {
+        const found = districts.find(d => String(d.id) === String(sub.district_id));
+        if (found) return found.name;
+      }
+    }
+    return '—';
+  };
   const getSubdistrictName = (id) => subdistricts.find(s => s.id === id || String(s.id) === String(id))?.name || '—';
   const getVillageName = (id) => villages.find(v => v.id === id || String(v.id) === String(id))?.name || '—';
 
-  // Helper for cascading villages
+  // Helpers for cascading district -> subdistrict -> villages
+  const getSubdistrictsForDistrict = (distId) => {
+    if (!distId) return subdistricts;
+    return subdistricts.filter(s => !s.district_id || String(s.district_id) === String(distId));
+  };
+
   const getVillagesForSubdistrict = (subId) => {
     if (!subId) return villages;
     return villages.filter(v => v.subdistrict_id === subId || String(v.subdistrict_id) === String(subId));
@@ -331,7 +354,7 @@ const AdminUsers = () => {
                             className="form-control" 
                             style={{ padding: '6px', fontSize: '0.85rem' }}
                             value={editForm.district_id}
-                            onChange={(e) => setEditForm({...editForm, district_id: e.target.value})}
+                            onChange={(e) => setEditForm({...editForm, district_id: e.target.value, subdistrict_id: '', village_id: ''})}
                           >
                             <option value="">Select District</option>
                             {districts.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
@@ -345,7 +368,7 @@ const AdminUsers = () => {
                             onChange={(e) => setEditForm({...editForm, subdistrict_id: e.target.value, village_id: ''})}
                           >
                             <option value="">Select Taluk (Subdistrict)</option>
-                            {subdistricts.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                            {getSubdistrictsForDistrict(editForm.district_id).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                           </select>
                         </td>
                         <td>
@@ -376,7 +399,7 @@ const AdminUsers = () => {
                     ) : (
                       <>
                         <td>
-                          <span style={{ fontWeight: 500 }}>{getDistrictName(user.district_id)}</span>
+                          <span style={{ fontWeight: 500 }}>{getDistrictName(user.district_id, user.subdistrict_id)}</span>
                         </td>
                         <td>
                           <span style={{ fontWeight: 500, color: user.subdistrict_id ? 'var(--primary)' : 'inherit' }}>

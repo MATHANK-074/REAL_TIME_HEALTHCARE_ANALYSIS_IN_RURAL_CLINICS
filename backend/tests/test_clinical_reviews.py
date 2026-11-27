@@ -68,6 +68,10 @@ def test_doctor_clinical_review_flow(test_client, real_db, auth_headers_factory)
         assert updated_rec.get("status") == "APPROVE"
         assert updated_rec.get("reviewed_by") is not None
 
+        # Verify reviewed item is removed from pending clinical review queue
+        queue_after = test_client.get("/api/reviews/queue", headers=doc_headers).json()
+        assert not any(item.get("patient_id") == patient_id for item in queue_after)
+
     finally:
         real_db.patients.delete_one({"_id": patient_res.inserted_id})
         real_db.users.delete_one({"_id": doc_res.inserted_id})

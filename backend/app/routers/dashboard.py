@@ -1,67 +1,56 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, status
 from pymongo.database import Database
-from typing import List, Dict, Any
 from bson import ObjectId
 import datetime
-import random
 
 from ..database import get_db
 from ..schemas import User
-from .auth import get_current_user, require_role
+from .auth import require_role
+from .patients import find_by_id, build_doctor_patient_filter, _id_variants
 
 router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
 
+
 @router.get("/doctor", status_code=status.HTTP_200_OK)
 def get_doctor_dashboard(
-    db: Database = Depends(get_db), 
+    db: Database = Depends(get_db),
     current_user: User = Depends(require_role(["DOCTOR", "ADMIN"]))
 ):
     if current_user.get("role") == 'ADMIN':
+        patients_in_area = list(db.patients.find({}, {"_id": 1, "village_id": 1}))
         villages = list(db.villages.find({}))
-        village_ids = []
-        for v in villages:
-            vid_str = str(v["_id"])
-            village_ids.append(vid_str)
-            if ObjectId.is_valid(vid_str):
-                village_ids.append(ObjectId(vid_str))
+        village_ids = [str(v["_id"]) for v in villages]
     else:
-        if not getattr(current_user, 'subdistrict_id', None) and not current_user.get("subdistrict_id"):
-            village_ids = []
+        doc_filter = build_doctor_patient_filter(current_user, db)
+        if not doc_filter:
+            return {
+                "kpis": {
+                    "total_patients": 0,
+                    "high_risk": 0,
+                    "medium_risk": 0,
+                    "low_risk": 0,
+                    "pending_followups": 0
+                },
+                "high_risk_patients": [],
+                "location_breakdown": []
+            }
+        patients_in_area = list(db.patients.find(doc_filter, {"_id": 1, "village_id": 1}))
+        # Resolve villages for breakdown
+        subdistrict_id = current_user.get("subdistrict_id")
+        if not subdistrict_id and current_user.get("clinic_id"):
+            c_doc = find_by_id(db.clinics, current_user.get("clinic_id"))
+            if c_doc and c_doc.get("subdistrict_id"):
+                subdistrict_id = str(c_doc.get("subdistrict_id"))
+        if subdistrict_id:
+            villages = list(db.villages.find({"subdistrict_id": {"$in": _id_variants(subdistrict_id)}}))
+            village_ids = [str(v["_id"]) for v in villages]
         else:
-            subdistrict_id = str(getattr(current_user, 'subdistrict_id', current_user.get("subdistrict_id")))
-            sub_query = [subdistrict_id]
-            if ObjectId.is_valid(subdistrict_id):
-                sub_query.append(ObjectId(subdistrict_id))
-            villages = list(db.villages.find({"subdistrict_id": {"$in": sub_query}}))
-            village_ids = []
-            for v in villages:
-                vid_str = str(v["_id"])
-                village_ids.append(vid_str)
-                if ObjectId.is_valid(vid_str):
-                    village_ids.append(ObjectId(vid_str))
+            village_ids = list({str(p.get("village_id")) for p in patients_in_area if p.get("village_id")})
 
-    if not village_ids:
-        return {
-            "kpis": {
-                "total_patients": 0,
-                "high_risk": 0,
-                "medium_risk": 0,
-                "low_risk": 0,
-                "pending_followups": 0
-            },
-            "high_risk_patients": [],
-            "location_breakdown": []
-        }
-
-    total_patients = db.patients.count_documents({"village_id": {"$in": village_ids}})
-    
-    patients_in_area = list(db.patients.find({"village_id": {"$in": village_ids}}, {"_id": 1}))
+    total_patients = len(patients_in_area)
     patient_ids = []
     for p in patients_in_area:
-        pid_str = str(p["_id"])
-        patient_ids.append(pid_str)
-        if ObjectId.is_valid(pid_str):
-            patient_ids.append(ObjectId(pid_str))
+        patient_ids.extend(_id_variants(p["_id"]))
 
     pipeline = [
         {"$match": {"patient_id": {"$in": patient_ids}}},
@@ -74,20 +63,20 @@ def get_doctor_dashboard(
     ]
 
     latest_predictions = list(db.predictions.aggregate(pipeline)) if patient_ids else []
-    
+
     risk_map = {}
     for pred in latest_predictions:
         rl = pred.get("risk_level")
         risk_map[rl] = risk_map.get(rl, 0) + 1
-        
+
     high_risk_count = risk_map.get('HIGH', 0)
     medium_risk_count = risk_map.get('MEDIUM', 0)
     low_risk_count = risk_map.get('LOW', 0)
-    
+
     pending_followups = db.followups.count_documents({
         "patient_id": {"$in": patient_ids},
         "status": "PENDING"
-    })
+    }) if patient_ids else 0
 
     def get_pred_sort_key(pred_item):
         val = pred_item.get("predicted_at") or pred_item.get("created_at")
@@ -105,9 +94,9 @@ def get_doctor_dashboard(
 
     formatted_high_risk = []
     for pred in high_risk_preds:
-        p = db.patients.find_one({"_id": ObjectId(pred["patient_id"])})
+        p = find_by_id(db.patients, pred.get("patient_id"))
         if p:
-            v = db.villages.find_one({"_id": ObjectId(p.get("village_id"))}) if p.get("village_id") else None
+            v = find_by_id(db.villages, p.get("village_id")) if p.get("village_id") else None
             v_name = v["name"] if v else "Unknown"
 
             predicted_at = pred.get("predicted_at") or pred.get("created_at")
@@ -135,20 +124,21 @@ def get_doctor_dashboard(
             })
 
     village_patient_counts = []
-    if village_ids:
-        # Batch query patient counts for relevant villages using aggregation
-        valid_obj_ids = [ObjectId(str(vid)) for vid in village_ids if ObjectId.is_valid(str(vid))]
-        v_docs = list(db.villages.find({"_id": {"$in": valid_obj_ids}}, {"name": 1}))
+    if patients_in_area:
+        all_v_ids = []
+        for vid in village_ids:
+            if ObjectId.is_valid(str(vid)):
+                all_v_ids.append(ObjectId(str(vid)))
+        v_docs = list(db.villages.find({"_id": {"$in": all_v_ids}}, {"name": 1})) if all_v_ids else []
         v_name_map = {str(v["_id"]): v.get("name", "Unknown") for v in v_docs}
-        
-        village_pipe = [
-            {"$match": {"village_id": {"$in": [str(v) for v in village_ids]}}},
-            {"$group": {"_id": "$village_id", "count": {"$sum": 1}}}
-        ]
-        for item in db.patients.aggregate(village_pipe):
-            vid_str = str(item["_id"])
+
+        counts = {}
+        for p in patients_in_area:
+            vid_str = str(p.get("village_id") or "")
             if vid_str in v_name_map:
-                village_patient_counts.append({"location": v_name_map[vid_str], "patients": item["count"]})
+                counts[vid_str] = counts.get(vid_str, 0) + 1
+        for vid_str, cnt in counts.items():
+            village_patient_counts.append({"location": v_name_map[vid_str], "patients": cnt})
 
     return {
         "kpis": {
@@ -165,16 +155,16 @@ def get_doctor_dashboard(
 
 @router.get("/admin", status_code=status.HTTP_200_OK)
 def get_admin_dashboard(
-    db: Database = Depends(get_db), 
+    db: Database = Depends(get_db),
     current_user: User = Depends(require_role(["ADMIN"]))
 ):
     total_locations = db.subdistricts.count_documents({})
     total_patients = db.patients.count_documents({})
     total_doctors = db.users.count_documents({"role": "DOCTOR"})
     total_nurses = db.users.count_documents({"role": "NURSE"})
-    
+
     pending_followups = db.followups.count_documents({"status": "PENDING"})
-    
+
     pipeline = [
         {"$sort": {"predicted_at": -1}},
         {"$group": {
@@ -184,12 +174,12 @@ def get_admin_dashboard(
         {"$replaceRoot": {"newRoot": "$latest_prediction"}}
     ]
     latest_predictions = list(db.predictions.aggregate(pipeline))
-    
+
     risk_dist = {}
     disease_dist = {}
     high_risk_models = {}
     high_risk_patient_ids = set()
-    
+
     for pred in latest_predictions:
         rl = pred.get("risk_level")
         model_name = pred.get("model_name")
@@ -200,16 +190,12 @@ def get_admin_dashboard(
             if pred.get("patient_id"):
                 high_risk_patient_ids.add(str(pred["patient_id"]))
 
-    # FAST IN-MEMORY AGGREGATION: Preload lookups in 3 single queries instead of 1,400+ loops!
     all_subdistricts = list(db.subdistricts.find({}))
     subdistrict_name_map = {str(s["_id"]): s.get("name", "Unknown") for s in all_subdistricts}
-    
+
     all_villages = list(db.villages.find({}))
-    
-    # Preload all patients with their village_id and created_at in ONE query
     all_patients = list(db.patients.find({}, {"_id": 1, "village_id": 1, "created_at": 1}))
-    
-    # Map village_id -> count of patients and list of patient IDs
+
     village_patient_count = {}
     village_patient_ids = {}
     for p in all_patients:
@@ -220,7 +206,6 @@ def get_admin_dashboard(
             village_patient_ids[vid] = set()
         village_patient_ids[vid].add(pid)
 
-    # Pre-group villages by subdistrict_id
     subdistrict_villages_map = {}
     for v in all_villages:
         sid = str(v.get("subdistrict_id", ""))
@@ -237,14 +222,13 @@ def get_admin_dashboard(
         for vid in s_v_ids:
             p_ids = village_patient_ids.get(vid, set())
             s_high_risk += len(p_ids.intersection(high_risk_patient_ids))
-        
+
         subdistricts_comparison.append({
             "name": s.get("name"),
             "patients": s_patients,
             "high_risk": s_high_risk
         })
 
-    # Display all 10 official revenue taluks in configured canonical order
     OFFICIAL_TALUK_ORDER = [
         "Erode", "Perundurai", "Modakkurichi", "Kodumudi",
         "Gobichettipalayam", "Sathyamangalam", "Bhavani", "Anthiyur",
@@ -260,7 +244,7 @@ def get_admin_dashboard(
         v_pts = village_patient_count.get(v_id_str, 0)
         v_p_ids = village_patient_ids.get(v_id_str, set())
         v_high = len(v_p_ids.intersection(high_risk_patient_ids))
-        
+
         village_wise_risk.append({
             "id": v_id_str,
             "name": v.get("name"),
@@ -271,7 +255,6 @@ def get_admin_dashboard(
             "is_legacy": v.get("is_legacy", False)
         })
 
-    # Calendar month calculation for past 6 months up to current month (handling year boundaries)
     now = datetime.datetime.utcnow()
     curr_year = now.year
     curr_month = now.month
@@ -346,25 +329,18 @@ def get_recent_screenings(
 
     preds = list(db.predictions.find().sort("_id", -1).limit(15))
     screenings = []
-    
+
     for p in preds:
         pid = str(p.get("patient_id", ""))
-        patient = None
-        if ObjectId.is_valid(pid):
-            patient = db.patients.find_one({"_id": ObjectId(pid)})
-        if not patient and pid:
-            patient = db.patients.find_one({"_id": pid})
-        
+        patient = find_by_id(db.patients, pid)
         if not patient:
             continue
 
         rec = None
-        if p.get("health_record_id") and ObjectId.is_valid(str(p["health_record_id"])):
-            rec = db.health_records.find_one({"_id": ObjectId(p["health_record_id"])})
+        if p.get("health_record_id"):
+            rec = find_by_id(db.health_records, p["health_record_id"])
         if not rec and patient:
-            rec = db.health_records.find_one({"patient_id": str(patient["_id"])})
-            if not rec and ObjectId.is_valid(str(patient["_id"])):
-                rec = db.health_records.find_one({"patient_id": ObjectId(patient["_id"])})
+            rec = db.health_records.find_one({"patient_id": {"$in": _id_variants(patient["_id"])}})
 
         vil_info = villages.get(str(patient.get("village_id", "")), {})
 
@@ -428,5 +404,3 @@ def simulate_field_screening(
         "health_record": first_screening["health_record"],
         "telemetry": feed["telemetry"]
     }
-
-

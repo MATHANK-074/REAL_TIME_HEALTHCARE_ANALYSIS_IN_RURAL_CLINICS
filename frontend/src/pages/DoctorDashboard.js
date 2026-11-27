@@ -12,6 +12,7 @@ import {
   Calendar
 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
+import Header from '../components/Header';
 
 const DoctorDashboard = ({ user }) => {
   const navigate = useNavigate();
@@ -103,13 +104,11 @@ const DoctorDashboard = ({ user }) => {
           animation: spin 1s linear infinite;
         }
       `}</style>
-      <div className="header-bar">
-        <div>
-          <h1 className="header-title">Doctor Risk Assessment Dashboard</h1>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginTop: '4px' }}>
-            Clinical risk evaluation & jurisdiction tracking (Live Updates Active)
-          </p>
-        </div>
+      <Header title="Doctor Risk Assessment Dashboard" user={user} />
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+        <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', margin: 0 }}>
+          Clinical risk evaluation & jurisdiction tracking (Live Updates Active)
+        </p>
         <button 
           onClick={() => loadDashboard(true)} 
           className="btn btn-secondary"
@@ -286,7 +285,7 @@ const DoctorDashboard = ({ user }) => {
                     if (rq.overall_priority === 'URGENT') badgeClass = 'badge-danger';
                     else if (rq.overall_priority === 'HIGH') badgeClass = 'badge-warning';
                     
-                    const highestRiskCondition = rq.condition_results.find(c => c.risk_level === rq.overall_priority);
+                    const highestRiskCondition = rq.condition_results.find(c => c.risk_level === rq.overall_priority || (rq.overall_priority === 'MODERATE' && c.risk_level === 'MEDIUM'));
                     const riskLabel = highestRiskCondition ? `${highestRiskCondition.disease} (${rq.overall_priority})` : rq.overall_priority;
 
                     return (

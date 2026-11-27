@@ -59,8 +59,8 @@ def require_role(roles: List[str]):
 
 
 @router.post("/register", response_model=UserSchema, status_code=status.HTTP_201_CREATED)
-def register(user_data: UserCreate, db = Depends(get_db)):
-    """Register a new system user (Nurse, Doctor, Admin)."""
+def register(user_data: UserCreate, db = Depends(get_db), current_user: dict = Depends(require_role(["ADMIN"]))):
+    """Register a new system user (Nurse, Doctor, Admin). Admin only."""
     # Check if email exists
     existing_user = db.users.find_one({"email": user_data.email})
     if existing_user:
@@ -69,70 +69,26 @@ def register(user_data: UserCreate, db = Depends(get_db)):
             detail="Email address already registered"
         )
         
-    # Check if district exists if specified
-    if user_data.district_id:
-        try:
-            district_obj_id = ObjectId(user_data.district_id)
-        except Exception:
-            raise HTTPException(status_code=400, detail="Invalid district ID")
-        district = db.districts.find_one({"_id": district_obj_id})
-        if not district:
+    # Validate optional hierarchy references (supporting ObjectId or legacy string IDs)
+    def _validate_ref(collection, doc_id, label):
+        if not doc_id:
+            return
+        doc = None
+        if ObjectId.is_valid(str(doc_id)):
+            doc = collection.find_one({"_id": ObjectId(str(doc_id))})
+        if not doc:
+            doc = collection.find_one({"_id": str(doc_id)})
+        if not doc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Selected district does not exist"
+                detail=f"Selected {label} does not exist"
             )
 
-    # Check if subdistrict exists if specified
-    if user_data.subdistrict_id:
-        try:
-            subdistrict_obj_id = ObjectId(user_data.subdistrict_id)
-        except Exception:
-            raise HTTPException(status_code=400, detail="Invalid subdistrict ID")
-        subdistrict = db.subdistricts.find_one({"_id": subdistrict_obj_id})
-        if not subdistrict:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Selected subdistrict does not exist"
-            )
-            
-    # Check if village exists if specified
-    if user_data.village_id:
-        try:
-            village_obj_id = ObjectId(user_data.village_id)
-        except Exception:
-            raise HTTPException(status_code=400, detail="Invalid village ID")
-        village = db.villages.find_one({"_id": village_obj_id})
-        if not village:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Selected village does not exist"
-            )
-
-    # Check if area exists if specified
-    if user_data.area_id:
-        try:
-            area_obj_id = ObjectId(user_data.area_id)
-        except Exception:
-            raise HTTPException(status_code=400, detail="Invalid area ID")
-        area = db.areas.find_one({"_id": area_obj_id})
-        if not area:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Selected area does not exist"
-            )
-
-    # Check if clinic exists if specified
-    if user_data.clinic_id:
-        try:
-            clinic_obj_id = ObjectId(user_data.clinic_id)
-        except Exception:
-            raise HTTPException(status_code=400, detail="Invalid clinic ID")
-        clinic = db.clinics.find_one({"_id": clinic_obj_id})
-        if not clinic:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Selected clinic does not exist"
-            )
+    _validate_ref(db.districts, user_data.district_id, "district")
+    _validate_ref(db.subdistricts, user_data.subdistrict_id, "subdistrict")
+    _validate_ref(db.villages, user_data.village_id, "village")
+    _validate_ref(db.areas, user_data.area_id, "area")
+    _validate_ref(db.clinics, user_data.clinic_id, "clinic")
 
     hashed_pw = hash_password(user_data.password)
     

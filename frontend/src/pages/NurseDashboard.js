@@ -30,11 +30,30 @@ import {
 import FieldVisitModal from '../components/FieldVisitModal';
 import SyncStatusBadge from '../components/SyncStatusBadge';
 
+// Valid clinical bounds for Nurse entry forms
+const VITAL_LIMITS = {
+  weight: { min: 1, max: 200, label: 'Weight (kg)' },
+  height: { min: 40, max: 250, label: 'Height (cm)' },
+  systolic: { min: 50, max: 250, label: 'Systolic BP (mmHg)' },
+  diastolic: { min: 30, max: 150, label: 'Diastolic BP (mmHg)' },
+  heartRate: { min: 30, max: 180, label: 'Heart Rate (bpm)' },
+  temp: { min: 90, max: 108, label: 'Temperature (°F)' },
+  glucose: { min: 20, max: 600, label: 'Blood Glucose (mg/dL)' },
+  cholesterol: { min: 50, max: 500, label: 'Cholesterol (mg/dL)' },
+  insulin: { min: 0, max: 1000, label: 'Insulin Level' },
+  pregnancies: { min: 0, max: 20, label: 'Number of Pregnancies' }
+};
+
 // Helper for vital ranges
 const getVitalStatus = (name, value) => {
-  if (!value) return null;
+  if (value === '' || value === null || value === undefined) return null;
   const val = parseFloat(value);
-  if (isNaN(val)) return null;
+  if (isNaN(val)) return { status: 'danger', msg: 'Invalid number' };
+
+  const bounds = VITAL_LIMITS[name];
+  if (bounds && (val < bounds.min || val > bounds.max)) {
+    return { status: 'danger', msg: `Invalid (${bounds.min}–${bounds.max})` };
+  }
 
   switch (name) {
     case 'systolic':
@@ -60,12 +79,13 @@ const getVitalStatus = (name, value) => {
       if (val > 100.4 || val < 97) return { status: 'warning', msg: 'Out of Range' };
       return { status: 'success', msg: 'Normal' };
     default:
-      return null;
+      return bounds ? { status: 'success', msg: 'Valid' } : null;
   }
 };
 
 const renderVitalInput = (label, name, value, setter, type="number", step="1", required=false, placeholder="") => {
   const statusInfo = getVitalStatus(name, value);
+  const bounds = VITAL_LIMITS[name];
   const borderColor = statusInfo 
     ? statusInfo.status === 'danger' ? '#ef4444' 
       : statusInfo.status === 'warning' ? '#f59e0b' 
@@ -90,11 +110,13 @@ const renderVitalInput = (label, name, value, setter, type="number", step="1", r
       <input 
         type={type} 
         step={step} 
+        min={bounds?.min}
+        max={bounds?.max}
         className="form-control" 
         value={value} 
         onChange={(e) => setter(e.target.value)} 
         required={required}
-        placeholder={placeholder}
+        placeholder={placeholder || (bounds ? `${bounds.min}–${bounds.max}` : '')}
         style={{ borderColor: borderColor, transition: 'border-color 0.3s ease', borderWidth: statusInfo ? '2px' : '1px' }}
       />
     </div>
@@ -117,8 +139,6 @@ const NurseDashboard = ({ user }) => {
   
   // Field Visit State
   const [fieldVisits, setFieldVisits] = useState([]);
-
-  const [predictionResults, setPredictionResults] = useState(null);
 
   // Followups State & Filters
   const [followups, setFollowups] = useState([]);
@@ -526,6 +546,29 @@ const NurseDashboard = ({ user }) => {
     e.preventDefault();
     setError('');
     setSuccess('');
+
+    // Validate patient registration fields
+    const trimmedName = regName.trim();
+    if (trimmedName.length < 2 || !/[a-zA-Z\u0B80-\u0BFF]/.test(trimmedName)) {
+      setError('Please enter a valid patient name (at least 2 letters).');
+      return;
+    }
+    const parsedAge = parseInt(regAge, 10);
+    if (isNaN(parsedAge) || parsedAge < 0 || parsedAge > 120 || String(regAge).trim() !== String(parsedAge)) {
+      setError('Age must be a whole number between 0 and 120.');
+      return;
+    }
+    const cleanPhone = regPhone ? regPhone.trim() : '';
+    if (cleanPhone && !/^\d{10}$/.test(cleanPhone)) {
+      setError('Mobile number must be exactly 10 digits.');
+      return;
+    }
+    const cleanEmergency = regEmergency ? regEmergency.trim() : '';
+    if (cleanEmergency && !/^\d{10}$/.test(cleanEmergency)) {
+      setError('Emergency contact number must be exactly 10 digits.');
+      return;
+    }
+
     setIsRegistering(true);
 
     const activeVillage = regVillageId || profile?.village_id || user?.village_id;
@@ -629,7 +672,6 @@ const NurseDashboard = ({ user }) => {
 
   const handleOpenVitals = (patient) => {
     setSelectedPatient(patient);
-    setPredictionResults(null);
     setVitalsError('');
     setSavingVitals(false);
     setShowVitalsModal(true);
@@ -646,6 +688,66 @@ const NurseDashboard = ({ user }) => {
     setError('');
     setSuccess('');
     setVitalsError('');
+
+    const parseNum = (val, isFloat = false) => {
+      if (val === '' || val === null || val === undefined) return null;
+      const parsed = isFloat ? parseFloat(val) : parseInt(val, 10);
+      return isNaN(parsed) ? null : parsed;
+    };
+
+    const weightVal = parseNum(vWeight, true);
+    const heightVal = parseNum(vHeight, true);
+    const sysVal = parseNum(vSystolic);
+    const diaVal = parseNum(vDiastolic);
+    const hrVal = parseNum(vHeartRate);
+    const tempVal = parseNum(vTemp, true);
+    const glucVal = parseNum(vGlucose);
+    const cholVal = parseNum(vCholesterol);
+    const insVal = parseNum(vInsulin);
+    const pregVal = parseNum(vPregnancies);
+
+    const validationErrors = [];
+    const checkRange = (val, key, required = false) => {
+      const bounds = VITAL_LIMITS[key];
+      if (val === null) {
+        if (required) validationErrors.push(`${bounds.label} is required.`);
+        return;
+      }
+      if (val < bounds.min || val > bounds.max) {
+        validationErrors.push(`${bounds.label} must be between ${bounds.min} and ${bounds.max}.`);
+      }
+    };
+
+    checkRange(weightVal, 'weight', true);
+    checkRange(heightVal, 'height', true);
+    checkRange(sysVal, 'systolic', true);
+    checkRange(diaVal, 'diastolic', true);
+    checkRange(hrVal, 'heartRate', true);
+    checkRange(tempVal, 'temp', true);
+    checkRange(glucVal, 'glucose', true);
+    checkRange(cholVal, 'cholesterol', false);
+    checkRange(insVal, 'insulin', false);
+    if (selectedPatient?.gender === 'Female') {
+      checkRange(pregVal, 'pregnancies', false);
+    }
+
+    if (sysVal !== null && diaVal !== null && sysVal <= diaVal) {
+      validationErrors.push('Systolic BP must be greater than Diastolic BP.');
+    }
+
+    if (weightVal !== null && heightVal !== null && heightVal > 0) {
+      const hMeters = heightVal / 100.0;
+      const bmiCalc = weightVal / (hMeters * hMeters);
+      if (bmiCalc < 10 || bmiCalc > 70) {
+        validationErrors.push(`Calculated BMI (${bmiCalc.toFixed(1)}) is out of valid clinical range (10–70). Please re-check Weight and Height.`);
+      }
+    }
+
+    if (validationErrors.length > 0) {
+      setVitalsError(validationErrors.join(' '));
+      return;
+    }
+
     setSavingVitals(true);
     try {
       const patientId = selectedPatient?.id || selectedPatient?._id;
@@ -653,26 +755,18 @@ const NurseDashboard = ({ user }) => {
         throw new Error('Invalid patient selection.');
       }
 
-      const parseNum = (val, isFloat = false) => {
-        if (val === '' || val === null || val === undefined) return null;
-        const parsed = isFloat ? parseFloat(val) : parseInt(val, 10);
-        return isNaN(parsed) ? null : parsed;
-      };
-
-      const pregVal = parseNum(vPregnancies);
-
       const vitalsPayload = {
         patient_id: String(patientId),
-        weight: parseNum(vWeight, true),
-        height: parseNum(vHeight, true),
-        systolic_bp: parseNum(vSystolic),
-        diastolic_bp: parseNum(vDiastolic),
-        heart_rate: parseNum(vHeartRate),
-        temperature: parseNum(vTemp, true),
-        blood_glucose: parseNum(vGlucose),
-        cholesterol: parseNum(vCholesterol),
-        insulin: parseNum(vInsulin),
-        pregnancies: pregVal !== null ? pregVal : 0,
+        weight: weightVal,
+        height: heightVal,
+        systolic_bp: sysVal,
+        diastolic_bp: diaVal,
+        heart_rate: hrVal,
+        temperature: tempVal,
+        blood_glucose: glucVal,
+        cholesterol: cholVal,
+        insulin: insVal,
+        pregnancies: selectedPatient?.gender === 'Female' && pregVal !== null ? pregVal : 0,
         smoking_status: vSmoking || 'NEVER',
         symptoms: vSymptoms ? vSymptoms.trim() : null,
         clinical_notes: vNotes ? vNotes.trim() : null
@@ -693,7 +787,7 @@ const NurseDashboard = ({ user }) => {
       // Online attempt
       try {
         await api.logVitals(vitalsPayload);
-        setSuccess('Health record vitals logged successfully!');
+        setSuccess('Health record vitals saved and sent to Doctor for clinical review!');
         setShowVitalsModal(false);
         resetVitals();
         loadPatients();
@@ -1571,7 +1665,7 @@ const NurseDashboard = ({ user }) => {
               <div className="form-row">
                 <div className="form-group">
                   <label className="form-label">Age <span style={{ color: '#ef4444' }}>*</span></label>
-                  <input type="number" className="form-control" required value={regAge} onChange={(e) => setRegAge(e.target.value)} placeholder="Age in years" />
+                  <input type="number" min="0" max="120" step="1" className="form-control" required value={regAge} onChange={(e) => setRegAge(e.target.value)} placeholder="0–120 years" />
                 </div>
                 <div className="form-group">
                   <label className="form-label">Gender</label>
@@ -1586,7 +1680,7 @@ const NurseDashboard = ({ user }) => {
               <div className="form-row">
                 <div className="form-group">
                   <label className="form-label">Mobile Number</label>
-                  <input type="tel" className="form-control" placeholder="10-digit number" value={regPhone} onChange={(e) => setRegPhone(e.target.value)} />
+                  <input type="tel" maxLength="10" pattern="[0-9]{10}" className="form-control" placeholder="10-digit number" value={regPhone} onChange={(e) => setRegPhone(e.target.value)} />
                 </div>
                 <div className="form-group">
                   <label className="form-label">Blood Group</label>
@@ -1610,7 +1704,7 @@ const NurseDashboard = ({ user }) => {
 
               <div className="form-group">
                 <label className="form-label">Emergency Contact Number</label>
-                <input type="tel" className="form-control" value={regEmergency} onChange={(e) => setRegEmergency(e.target.value)} />
+                <input type="tel" maxLength="10" pattern="[0-9]{10}" className="form-control" placeholder="10-digit number" value={regEmergency} onChange={(e) => setRegEmergency(e.target.value)} />
               </div>
 
               <div className="form-row">
@@ -1759,7 +1853,7 @@ const NurseDashboard = ({ user }) => {
           background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center',
           justifyContent: 'center', zIndex: 1000, padding: '20px'
         }}>
-          <div className="glass" style={{ width: '100%', maxWidth: '850px', padding: '30px', maxHeight: '90vh', overflowY: 'auto' }}>
+          <div className="glass" style={{ width: '100%', maxWidth: '600px', padding: '30px', maxHeight: '90vh', overflowY: 'auto' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
               <h2 style={{ fontSize: '1.25rem', fontWeight: 700 }}>
                 Log Vitals: <span style={{ color: 'var(--primary)' }}>{selectedPatient?.name} ({selectedPatient?.patient_code})</span>
@@ -1767,7 +1861,7 @@ const NurseDashboard = ({ user }) => {
               <button className="btn btn-secondary" onClick={() => setShowVitalsModal(false)}>Close</button>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: predictionResults ? '1fr 1fr' : '1fr', gap: '30px' }}>
+            <div>
               
               {/* Form Side */}
               <div>
@@ -1831,7 +1925,7 @@ const NurseDashboard = ({ user }) => {
                   {selectedPatient?.gender === 'Female' && (
                     <div className="form-group">
                       <label className="form-label">Number of Pregnancies</label>
-                      <input type="number" className="form-control" value={vPregnancies} onChange={(e) => setVPregnancies(e.target.value)} />
+                      <input type="number" min="0" max="20" step="1" className="form-control" value={vPregnancies} onChange={(e) => setVPregnancies(e.target.value)} />
                     </div>
                   )}
 
@@ -1859,8 +1953,6 @@ const NurseDashboard = ({ user }) => {
                   </button>
                 </form>
               </div>
-
-
             </div>
           </div>
         </div>

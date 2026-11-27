@@ -23,9 +23,9 @@ def test_required_configuration_available():
     assert settings.JWT_SECRET is not None
     assert settings.ACCESS_TOKEN_EXPIRE_MINUTES > 0
 
-def test_all_five_primary_ml_models_loadable():
-    """Verify all primary models can be resolved and loaded from disk."""
-    core_models = ["DIABETES", "HEART_DISEASE", "HYPERTENSION", "KIDNEY", "STROKE"]
+def test_active_ml_models_loadable():
+    """Verify all 3 active models can be resolved and loaded from disk."""
+    core_models = ["DIABETES", "HYPERTENSION", "MATERNAL"]
     for model_name in core_models:
         model = load_ml_model(model_name)
         assert model is not None

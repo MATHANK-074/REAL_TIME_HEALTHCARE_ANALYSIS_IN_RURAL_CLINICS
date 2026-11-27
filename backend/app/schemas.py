@@ -1,4 +1,4 @@
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 from typing import Optional, List, Any
 from datetime import datetime, date
 from decimal import Decimal
@@ -129,7 +129,7 @@ class TokenData(BaseModel):
 # Patient Schemas
 class PatientBase(BaseModel):
     name: str
-    age: int
+    age: int = Field(..., ge=0, le=120)
     gender: str
     phone: Optional[str] = None
     village_id: Optional[str] = None
@@ -142,6 +142,22 @@ class PatientBase(BaseModel):
     allergies: Optional[str] = None
     idempotency_key: Optional[str] = None
     created_at: Optional[datetime] = None
+
+    @field_validator("name")
+    @classmethod
+    def validate_patient_name(cls, v: str) -> str:
+        cleaned = (v or "").strip()
+        if len(cleaned) < 2:
+            raise ValueError("Patient name must be at least 2 characters.")
+        return cleaned
+
+    @field_validator("gender")
+    @classmethod
+    def validate_gender(cls, v: str) -> str:
+        normalized = (v or "").strip().capitalize()
+        if normalized not in ("Male", "Female", "Other"):
+            raise ValueError("Gender must be Male, Female, or Other.")
+        return normalized
 
 class PatientCreate(PatientBase):
     pass
@@ -162,22 +178,22 @@ class Patient(PatientBase, MongoBaseModel):
 # Health Record Schemas
 class HealthRecordBase(BaseModel):
     patient_id: str
-    weight: Optional[Decimal] = None
+    weight: Optional[Decimal] = Field(default=None, ge=1, le=200)
     height: Optional[Decimal] = None
-    bmi: Optional[Decimal] = None
+    bmi: Optional[Decimal] = Field(default=None, ge=10, le=70)
     blood_pressure: Optional[str] = None
-    systolic_bp: Optional[int] = None
-    diastolic_bp: Optional[int] = None
-    heart_rate: Optional[int] = None
+    systolic_bp: Optional[int] = Field(default=None, ge=50, le=250)
+    diastolic_bp: Optional[int] = Field(default=None, ge=30, le=150)
+    heart_rate: Optional[int] = Field(default=None, ge=30, le=180)
     temperature: Optional[Decimal] = None
-    spo2: Optional[int] = None
-    respiratory_rate: Optional[int] = None
-    blood_glucose: Optional[int] = None
-    blood_sugar_fasting: Optional[Decimal] = None
-    blood_sugar_random: Optional[Decimal] = None
-    cholesterol: Optional[int] = None
-    insulin: Optional[int] = None
-    pregnancies: Optional[int] = 0
+    spo2: Optional[int] = Field(default=None, ge=50, le=100)
+    respiratory_rate: Optional[int] = Field(default=None, ge=6, le=60)
+    blood_glucose: Optional[int] = Field(default=None, ge=20, le=600)
+    blood_sugar_fasting: Optional[Decimal] = Field(default=None, ge=20, le=600)
+    blood_sugar_random: Optional[Decimal] = Field(default=None, ge=20, le=600)
+    cholesterol: Optional[int] = Field(default=None, ge=50, le=500)
+    insulin: Optional[int] = Field(default=None, ge=0, le=1000)
+    pregnancies: Optional[int] = Field(default=0, ge=0, le=20)
     smoking_status: Optional[str] = 'NEVER'
     symptoms: Optional[str] = None
     clinical_notes: Optional[str] = None
@@ -187,6 +203,49 @@ class HealthRecordBase(BaseModel):
     doctor_notes: Optional[str] = None
     recorded_at: Optional[datetime] = None
     idempotency_key: Optional[str] = None
+
+    @field_validator("height")
+    @classmethod
+    def validate_height(cls, v):
+        if v is None:
+            return v
+        val = float(v)
+        if not ((0.4 <= val <= 2.5) or (40 <= val <= 250)):
+            raise ValueError("Height must be between 40–250 cm (or 0.4–2.5 m).")
+        return v
+
+    @field_validator("temperature")
+    @classmethod
+    def validate_temperature(cls, v):
+        if v is None:
+            return v
+        val = float(v)
+        if not ((32 <= val <= 43) or (90 <= val <= 108)):
+            raise ValueError("Temperature must be between 90–108 °F (or 32–43 °C).")
+        return v
+
+    @model_validator(mode="after")
+    def validate_bp_consistency(self):
+        sys_bp = self.systolic_bp
+        dia_bp = self.diastolic_bp
+        if self.blood_pressure and "/" in self.blood_pressure:
+            try:
+                parts = self.blood_pressure.split("/", 1)
+                parsed_sys = int(parts[0].strip())
+                parsed_dia = int(parts[1].strip())
+                if not (50 <= parsed_sys <= 250):
+                    raise ValueError("Systolic BP must be between 50 and 250 mmHg.")
+                if not (30 <= parsed_dia <= 150):
+                    raise ValueError("Diastolic BP must be between 30 and 150 mmHg.")
+                sys_bp = sys_bp if sys_bp is not None else parsed_sys
+                dia_bp = dia_bp if dia_bp is not None else parsed_dia
+            except ValueError:
+                raise
+            except Exception:
+                raise ValueError("Blood pressure must be in 'systolic/diastolic' format (e.g. 120/80).")
+        if sys_bp is not None and dia_bp is not None and sys_bp <= dia_bp:
+            raise ValueError("Systolic BP must be greater than Diastolic BP.")
+        return self
 
 class HealthRecordReviewUpdate(BaseModel):
     review_status: str

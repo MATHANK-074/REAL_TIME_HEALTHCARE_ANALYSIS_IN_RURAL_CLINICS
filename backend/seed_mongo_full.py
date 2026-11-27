@@ -2,6 +2,7 @@ import os
 from pymongo import MongoClient
 from datetime import datetime, timezone
 from bson import ObjectId
+from app.utils.auth import hash_password
 
 DATABASE_URL = os.getenv("DATABASE_URL", "mongodb://localhost:27017/")
 client = MongoClient(DATABASE_URL)
@@ -61,6 +62,23 @@ p2_id = str(patients[1]["_id"])
 p3_id = str(patients[2]["_id"])
 p4_id = str(patients[3]["_id"])
 p5_id = str(patients[4]["_id"])
+
+# Ensure Patient Portal login accounts exist for seeded patients
+for pat in patients:
+    p_email = f"{pat['patient_code'].lower()}@ruralcare.com"
+    if not db.users.find_one({"email": p_email}):
+        db.users.insert_one({
+            "name": pat["name"],
+            "email": p_email,
+            "password_hash": hash_password(pat.get("phone") or "password123"),
+            "role": "PATIENT",
+            "phone": pat.get("phone"),
+            "village_id": pat.get("village_id"),
+            "patient_id": str(pat["_id"]),
+            "is_active": True,
+            "created_at": datetime.now(timezone.utc),
+            "updated_at": datetime.now(timezone.utc),
+        })
 
 # Seed Health Records
 records = [

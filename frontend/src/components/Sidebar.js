@@ -76,7 +76,7 @@ const Sidebar = ({ user, onLogout }) => {
   return (
     <aside className="sidebar">
       <div className="logo-container">
-        <Activity className="text-primary" size={28} style={{ color: '#0ea5e9' }} />
+        <img src="/logo.png" alt="RuralCare AI" style={{ width: '32px', height: '32px', objectFit: 'contain', borderRadius: '6px' }} />
         <span className="logo-text">RuralCare AI</span>
       </div>
 

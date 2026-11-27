@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { api } from '../services/api';
 import { ShieldAlert, Sparkles, CheckCircle, AlertTriangle, AlertCircle, Info, Calendar } from 'lucide-react';
 import PatientPortalHeader from '../components/PatientPortalHeader';
@@ -25,14 +25,17 @@ const PatientPredictions = () => {
     setLangState(newLang);
   };
 
+  const hasLoadedRef = useRef(false);
+
   const loadPredictions = useCallback(async () => {
     try {
-      if (predictions.length === 0) setLoading(true);
+      if (!hasLoadedRef.current) setLoading(true);
       else setRefreshing(true);
       setError('');
 
       const res = await api.patientPortal.getPredictions();
       setPredictions(Array.isArray(res) ? res : []);
+      hasLoadedRef.current = true;
       setIsOffline(false);
       setCachedAt(new Date().toISOString());
 
@@ -45,6 +48,7 @@ const PatientPredictions = () => {
         const cached = getCachedPatientData(userId, 'predictions');
         if (cached && cached.data) {
           setPredictions(Array.isArray(cached.data) ? cached.data : []);
+          hasLoadedRef.current = true;
           setCachedAt(cached.cachedAt);
           setIsOffline(true);
           return;
@@ -55,7 +59,7 @@ const PatientPredictions = () => {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [userId, predictions.length]);
+  }, [userId]);
 
   useEffect(() => {
     loadPredictions();
@@ -89,9 +93,6 @@ const PatientPredictions = () => {
     const map = {
       'DIABETES': 'Diabetes Screening',
       'HYPERTENSION': 'Hypertension & Cardiovascular',
-      'HEART_DISEASE': 'Heart Disease Risk',
-      'STROKE': 'Stroke Risk Assessment',
-      'KIDNEY': 'Chronic Kidney Disease Risk',
       'MATERNAL': 'Maternal Health Screening'
     };
     return map[name] || name || 'Clinical Assessment';

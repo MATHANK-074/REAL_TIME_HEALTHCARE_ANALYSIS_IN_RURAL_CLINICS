@@ -185,6 +185,11 @@ const PatientDetails = () => {
           </div>
           <h2 style={{ fontSize: '1.4rem', fontWeight: 700 }}>{patient.name}</h2>
           <span className="badge badge-info" style={{ marginTop: '8px' }}>{patient.patient_code}</span>
+          {patient.patient_code && (
+            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '8px', wordBreak: 'break-all' }}>
+              Portal ID: <strong>{patient.patient_code.toLowerCase()}@ruralcare.com</strong>
+            </div>
+          )}
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '20px' }}>
@@ -315,7 +320,7 @@ const PatientDetails = () => {
                             {v.status}
                           </span>
                         </td>
-                        <td>{v.visit_notes || 'No notes'}</td>
+                        <td>{v.notes || v.visit_notes || 'No notes'}</td>
                       </tr>
                     ))
                   )}

@@ -182,7 +182,7 @@ const DoctorClinicalReview = () => {
                 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
                     <div style={{ fontWeight: 600 }}>{cond.disease}</div>
-                    <span className={`badge ${cond.risk_level === 'HIGH' || cond.risk_level === 'URGENT' ? 'badge-danger' : cond.risk_level === 'MODERATE' ? 'badge-warning' : 'badge-primary'}`}>
+                    <span className={`badge ${cond.risk_level === 'HIGH' || cond.risk_level === 'URGENT' ? 'badge-danger' : (cond.risk_level === 'MODERATE' || cond.risk_level === 'MEDIUM') ? 'badge-warning' : 'badge-primary'}`}>
                       {cond.risk_level}
                     </span>
                   </div>

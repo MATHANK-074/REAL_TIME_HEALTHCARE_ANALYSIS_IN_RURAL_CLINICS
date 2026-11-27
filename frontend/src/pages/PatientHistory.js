@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { api } from '../services/api';
 import { Calendar, Stethoscope, Sparkles, FileText } from 'lucide-react';
 import PatientPortalHeader from '../components/PatientPortalHeader';
@@ -25,14 +25,17 @@ const PatientHistory = () => {
     setLangState(newLang);
   };
 
+  const hasLoadedRef = useRef(false);
+
   const loadHistory = useCallback(async () => {
     try {
-      if (history.length === 0) setLoading(true);
+      if (!hasLoadedRef.current) setLoading(true);
       else setRefreshing(true);
       setError('');
 
       const res = await api.patientPortal.getHistory();
       setHistory(Array.isArray(res) ? res : []);
+      hasLoadedRef.current = true;
       setIsOffline(false);
       setCachedAt(new Date().toISOString());
 
@@ -45,6 +48,7 @@ const PatientHistory = () => {
         const cached = getCachedPatientData(userId, 'history');
         if (cached && cached.data) {
           setHistory(Array.isArray(cached.data) ? cached.data : []);
+          hasLoadedRef.current = true;
           setCachedAt(cached.cachedAt);
           setIsOffline(true);
           return;
@@ -55,7 +59,7 @@ const PatientHistory = () => {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [userId, history.length]);
+  }, [userId]);
 
   useEffect(() => {
     loadHistory();
