@@ -5,6 +5,7 @@ import {
   Mail, Lock, Shield, AlertCircle, Eye, EyeOff, LockKeyhole,
   MapPin, Brain 
 } from 'lucide-react';
+import WorkflowGuide from '../components/WorkflowGuide';
 import './Login.css';
 
 const Login = ({ onLoginSuccess }) => {
@@ -197,6 +198,14 @@ const Login = ({ onLoginSuccess }) => {
           </div>
         </div>
       </div>
+
+      <WorkflowGuide
+        onFillCredentials={(demoEmail, demoPassword) => {
+          setEmail(demoEmail);
+          setPassword(demoPassword);
+          setError('');
+        }}
+      />
     </div>
   );
 };
